@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en" data-theme-id="minimal-slate" data-bg-pattern="none" data-card-style="clean" data-theme-mode="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Bounty Board — Task &amp; Payout Tracker</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Fredoka:wght@500;600;700&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&family=Orbitron:wght@600;700;800&family=Playfair+Display:wght@600;700&family=Quicksand:wght@500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+  <!-- Auth / Sign-In Screen -->
+  <section id="authScreen" class="auth-screen hidden" aria-label="Sign in">
+    <div class="auth-card">
+      <div class="auth-logo">◈</div>
+      <div>
+        <h1 id="authTitle">Bounty Board</h1>
+        <p class="auth-subtitle">Claim tasks, track deadlines, and settle bounties in one shared board.</p>
+      </div>
+
+      <div id="authMessage" class="auth-status hidden"></div>
+      <div id="authError" class="auth-error hidden"></div>
+
+      <div id="googleSignInWrap" class="hidden">
+        <div id="googleSignInBtn"></div>
+      </div>
+
+      <div id="demoFallbackWrap" class="hidden">
+        <div class="auth-divider">or</div>
+        <button id="enterDemoBtn" class="btn btn-primary" style="width: 100%; margin-top: 12px;">
+          Launch Local Demo Mode
+        </button>
+      </div>
+
+      <p class="muted text-sm" id="authFooterNote">
+        Access is restricted to team emails listed in the connected Google Sheet.
+      </p>
+    </div>
+  </section>
+
+  <!-- Main Application Shell -->
+  <div id="appShell" class="app-shell hidden">
+    <aside class="sidebar" aria-label="Primary navigation">
+      <div class="brand">
+        <div class="brand-mark">◈</div>
+        <div>
+          <div class="brand-title" id="brandTitle">Bounty Board</div>
+          <div class="brand-sub">
+            <span id="modeDot" class="mode-dot"></span>
+            <span id="modeLabel">Loading…</span>
+          </div>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="navList"></nav>
+
+      <div class="sidebar-summary" id="sidebarSummary"></div>
+    </aside>
+
+    <header class="topbar">
+      <div class="topbar-left">
+        <h1 class="page-title" id="pageTitle">Open Bounties</h1>
+      </div>
+
+      <div class="topbar-right">
+        <select id="quickThemeSelect" class="select topbar-select" title="Switch theme" aria-label="Switch theme"></select>
+
+        <select id="demoRoleSelect" class="select topbar-select hidden" title="Switch demo user" aria-label="Switch demo user"></select>
+
+        <div id="liveUserPill" class="user-pill hidden">
+          <span id="liveUserName">User</span>
+          <span id="liveUserRole" class="user-role">Member</span>
+        </div>
+
+        <button id="refreshBtn" class="btn btn-icon btn-sm" title="Refresh data" aria-label="Refresh data">↻</button>
+        <button id="newTaskBtn" class="btn btn-primary btn-sm hidden">+ New Task</button>
+        <button id="signOutBtn" class="btn btn-sm hidden">Sign Out</button>
+      </div>
+    </header>
+
+    <main class="main-content" id="mainContent"></main>
+  </div>
+
+  <!-- Modal Root -->
+  <div id="modalRoot" class="modal-backdrop hidden" role="dialog" aria-modal="true"></div>
+
+  <!-- Toast Root -->
+  <div id="toastRoot" class="toast-container" aria-live="polite"></div>
+
+  <script src="config.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
