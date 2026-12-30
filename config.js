@@ -10,5 +10,5 @@ window.APP_CONFIG = {
   DEFAULT_THEME_ID: 'minimal-slate',
   CURRENCY_SYMBOL: '$',
   ALLOW_DEMO_FALLBACK: false, // Set to false in production once Google Sheets is connected
-  POLL_INTERVAL_MS: 5000      // Check for updates every 5 seconds while tab is active
+  POLL_INTERVAL_MS: 12000     // Check for updates every 12 seconds while tab is active
 };

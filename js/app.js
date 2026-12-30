@@ -15,9 +15,11 @@ import {
 import { diffStateChanges } from './live-diff.js';
 
 const DESKTOP_NOTIFY_KEY = 'bounty_board_desktop_notify_v1';
+const DEFAULT_POLL_INTERVAL_MS = 12000;
 let lastDataVersion = null;
 let pollTimer = null;
 let isSyncing = false;
+let checkVersionUnsupported = false;
 let pendingRemoteUpdate = false;
 let versionInfo = {
   tag: 'v0.1.0',
@@ -302,10 +304,18 @@ function stopLiveSync() {
   }
 }
 
+function getPollIntervalMs() {
+  return Math.max(3000, Number(window.APP_CONFIG?.POLL_INTERVAL_MS) || DEFAULT_POLL_INTERVAL_MS);
+}
+
+function getPollIntervalSeconds() {
+  return Math.round(getPollIntervalMs() / 1000);
+}
+
 function startLiveSync() {
   stopLiveSync();
   if (!state.authenticated || store.mode !== 'live') return;
-  const intervalMs = Math.max(3000, Number(window.APP_CONFIG?.POLL_INTERVAL_MS) || 5000);
+  const intervalMs = getPollIntervalMs();
   pollTimer = setInterval(() => {
     checkForRemoteUpdates();
   }, intervalMs);
@@ -315,6 +325,10 @@ async function checkForRemoteUpdates() {
   if (!state.authenticated || store.mode !== 'live' || document.hidden || isSyncing) return;
   isSyncing = true;
   try {
+    if (checkVersionUnsupported) {
+      await loadState({ silent: true, fromRemoteSync: true });
+      return;
+    }
     const remoteVersion = await store.checkVersion();
     if (remoteVersion && lastDataVersion && remoteVersion !== lastDataVersion) {
       await loadState({ silent: true, fromRemoteSync: true });
@@ -327,6 +341,13 @@ async function checkForRemoteUpdates() {
       store.clearSession();
       state.authenticated = false;
       renderAuthScreen('Your session expired. Please sign in again.');
+    } else if (/Unknown action:\s*app\.checkVersion/i.test(err.message || '')) {
+      checkVersionUnsupported = true;
+      console.warn(
+        'Apps Script deployment does not support app.checkVersion yet; falling back to full sync every ' +
+          `${getPollIntervalSeconds()}s. Redeploy google-sheets/Code.gs as a new Web App version to enable lightweight polling.`
+      );
+      await loadState({ silent: true, fromRemoteSync: true });
     }
   } finally {
     isSyncing = false;
@@ -456,7 +477,7 @@ function renderChrome() {
     ? 'Local Demo (Cross-Tab Live)'
     : document.hidden
     ? 'Sync Paused'
-    : 'Live · Syncing 5s';
+    : `Live · Syncing ${getPollIntervalSeconds()}s`;
   updateNotifyButton();
 
   // Nav
@@ -1665,7 +1686,7 @@ function openVersionModal() {
     ? new Date(versionInfo.builtAt).toLocaleString()
     : 'Local / Unbuilt';
   const modeText = store.mode === 'live'
-    ? `Google Sheets Live · ${Math.round((Number(window.APP_CONFIG?.POLL_INTERVAL_MS) || 5000) / 1000)}s poll`
+    ? `Google Sheets Live · ${getPollIntervalSeconds()}s poll`
     : 'Local Demo Mode (Cross-Tab Live)';
 
   openModal(`
@@ -1752,7 +1773,7 @@ els.signOutBtn.addEventListener('click', async () => {
   renderAuthScreen('You have been signed out.');
 });
 
-// Pause/resume 5s polling when switching browser tabs
+// Pause/resume polling when switching browser tabs
 document.addEventListener('visibilitychange', () => {
   if (!state.authenticated) return;
   if (!document.hidden && store.mode === 'live') {
