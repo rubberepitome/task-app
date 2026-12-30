@@ -18,9 +18,9 @@ const fullSha = (process.env.COMMIT_REF || runGit('git rev-parse HEAD') || '').t
 const shortSha = fullSha ? fullSha.slice(0, 7) : 'local';
 const branch = (process.env.BRANCH || runGit('git rev-parse --abbrev-ref HEAD') || 'main').trim();
 
-// Prefer exact tag on HEAD, otherwise latest reachable tag, otherwise v0.1.0 fallback
+// Prefer exact tag on HEAD, otherwise latest reachable tag, otherwise v0.1.1 fallback
 const exactTag = runGit('git describe --tags --exact-match HEAD');
-const latestTag = exactTag || runGit('git describe --tags --abbrev=0') || 'v0.1.0';
+const latestTag = exactTag || runGit('git describe --tags --abbrev=0') || 'v0.1.1';
 
 const versionInfo = {
   tag: latestTag,

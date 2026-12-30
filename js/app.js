@@ -22,7 +22,7 @@ let isSyncing = false;
 let checkVersionUnsupported = false;
 let pendingRemoteUpdate = false;
 let versionInfo = {
-  tag: 'v0.1.0',
+  tag: 'v0.1.1',
   sha: 'local',
   fullSha: '',
   branch: 'main',
@@ -1696,7 +1696,7 @@ function openVersionModal() {
     </div>
     <div class="version-meta-grid">
       <div class="version-meta-label">Release / Tag</div>
-      <div><strong>${escapeHtml(versionInfo.tag || 'v0.1.0')}</strong></div>
+      <div><strong>${escapeHtml(versionInfo.tag || 'v0.1.1')}</strong></div>
 
       <div class="version-meta-label">Commit SHA</div>
       <div class="version-sha-row">
