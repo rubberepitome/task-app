@@ -8,9 +8,24 @@ import {
 } from './themes.js';
 import {
   BountyStore,
+  getLocalStateStorageKey,
   isGoogleAuthConfigured,
   isLiveConfigured
 } from './store.js';
+import { diffStateChanges } from './live-diff.js';
+
+const DESKTOP_NOTIFY_KEY = 'bounty_board_desktop_notify_v1';
+let lastDataVersion = null;
+let pollTimer = null;
+let isSyncing = false;
+let pendingRemoteUpdate = false;
+let versionInfo = {
+  tag: 'v0.1.0',
+  sha: 'local',
+  fullSha: '',
+  branch: 'main',
+  builtAt: ''
+};
 
 const store = new BountyStore();
 
@@ -69,7 +84,9 @@ const els = {
   liveUserPill: document.getElementById('liveUserPill'),
   liveUserName: document.getElementById('liveUserName'),
   liveUserRole: document.getElementById('liveUserRole'),
+  notifyToggleBtn: document.getElementById('notifyToggleBtn'),
   refreshBtn: document.getElementById('refreshBtn'),
+  versionBtn: document.getElementById('versionBtn'),
   newTaskBtn: document.getElementById('newTaskBtn'),
   signOutBtn: document.getElementById('signOutBtn'),
   mainContent: document.getElementById('mainContent'),
@@ -155,6 +172,10 @@ function closeModal() {
     state.previewTheme = null;
     syncTheme();
   }
+  if (pendingRemoteUpdate) {
+    pendingRemoteUpdate = false;
+    renderApp();
+  }
 }
 
 function openModal(html, { wide = false } = {}) {
@@ -232,10 +253,99 @@ function initGoogleButton() {
   mount();
 }
 
-async function loadState({ silent = false } = {}) {
+function isDesktopNotifyEnabled() {
+  return (
+    typeof Notification !== 'undefined' &&
+    Notification.permission === 'granted' &&
+    localStorage.getItem(DESKTOP_NOTIFY_KEY) === 'true'
+  );
+}
+
+function updateNotifyButton() {
+  if (!els.notifyToggleBtn) return;
+  if (typeof Notification === 'undefined') {
+    els.notifyToggleBtn.classList.add('hidden');
+    return;
+  }
+  const on = isDesktopNotifyEnabled();
+  els.notifyToggleBtn.textContent = on ? '🔔' : '🔕';
+  els.notifyToggleBtn.classList.toggle('active', on);
+  els.notifyToggleBtn.title = on
+    ? 'Desktop notifications enabled (click to mute)'
+    : 'Enable desktop notifications for live updates';
+}
+
+function dispatchNotices(notices) {
+  notices.forEach((n) => {
+    showToast(`${n.title}: ${n.body}`, n.type || 'info');
+    if (isDesktopNotifyEnabled()) {
+      try {
+        new Notification(n.title, { body: n.body, tag: `${n.title}-${n.body}` });
+      } catch {
+        // Ignore notification errors in restricted contexts
+      }
+    }
+  });
+}
+
+function pulseSyncDot() {
+  if (!els.modeDot) return;
+  els.modeDot.classList.remove('syncing');
+  void els.modeDot.offsetWidth;
+  els.modeDot.classList.add('syncing');
+}
+
+function stopLiveSync() {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function startLiveSync() {
+  stopLiveSync();
+  if (!state.authenticated || store.mode !== 'live') return;
+  const intervalMs = Math.max(3000, Number(window.APP_CONFIG?.POLL_INTERVAL_MS) || 5000);
+  pollTimer = setInterval(() => {
+    checkForRemoteUpdates();
+  }, intervalMs);
+}
+
+async function checkForRemoteUpdates() {
+  if (!state.authenticated || store.mode !== 'live' || document.hidden || isSyncing) return;
+  isSyncing = true;
   try {
+    const remoteVersion = await store.checkVersion();
+    if (remoteVersion && lastDataVersion && remoteVersion !== lastDataVersion) {
+      await loadState({ silent: true, fromRemoteSync: true });
+    } else if (remoteVersion && !lastDataVersion) {
+      lastDataVersion = remoteVersion;
+    }
+  } catch (err) {
+    if (err.code === 'UNAUTHORIZED') {
+      stopLiveSync();
+      store.clearSession();
+      state.authenticated = false;
+      renderAuthScreen('Your session expired. Please sign in again.');
+    }
+  } finally {
+    isSyncing = false;
+  }
+}
+
+async function loadState({ silent = false, fromRemoteSync = false } = {}) {
+  try {
+    const prevSnapshot = fromRemoteSync && state.authenticated
+      ? {
+          tasks: state.tasks,
+          themes: state.themes,
+          siteSettings: state.siteSettings
+        }
+      : null;
+
     const data = await store.bootstrap();
     if (!data.authenticated) {
+      stopLiveSync();
       state.authenticated = false;
       syncTheme();
       renderAuthScreen();
@@ -248,10 +358,35 @@ async function loadState({ silent = false } = {}) {
     state.themes = Array.isArray(data.themes) && data.themes.length ? data.themes : state.themes;
     state.payoutLogs = Array.isArray(data.payoutLogs) ? data.payoutLogs : [];
     state.siteSettings = data.siteSettings || state.siteSettings;
+    if (data.version !== undefined && data.version !== null) {
+      lastDataVersion = String(data.version);
+    }
+
+    if (prevSnapshot) {
+      const notices = diffStateChanges(prevSnapshot, state, {
+        currentUserId: state.currentUser?.id,
+        isAdmin: isAdmin(),
+        currencySymbol: state.siteSettings?.currencySymbol || '$',
+        getUserName
+      });
+      if (notices.length) {
+        dispatchNotices(notices);
+      }
+      pulseSyncDot();
+    }
+
+    const modalOpen = !els.modalRoot.classList.contains('hidden');
+    if (fromRemoteSync && modalOpen) {
+      pendingRemoteUpdate = true;
+      return;
+    }
+
     renderApp();
+    startLiveSync();
   } catch (err) {
     console.error(err);
     if (err.code === 'UNAUTHORIZED') {
+      stopLiveSync();
       store.clearSession();
       renderAuthScreen('Your session expired. Please sign in again.');
       return;
@@ -316,7 +451,13 @@ function renderChrome() {
 
   const isDemo = store.mode === 'demo';
   els.modeDot.classList.toggle('demo', isDemo);
-  els.modeLabel.textContent = isDemo ? 'Local Demo Mode' : 'Google Sheets Live';
+  els.modeDot.classList.toggle('paused', !isDemo && document.hidden);
+  els.modeLabel.textContent = isDemo
+    ? 'Local Demo (Cross-Tab Live)'
+    : document.hidden
+    ? 'Sync Paused'
+    : 'Live · Syncing 5s';
+  updateNotifyButton();
 
   // Nav
   const counts = getTabCounts();
@@ -1490,17 +1631,141 @@ els.demoRoleSelect.addEventListener('change', async (e) => {
   showToast(`Switched to ${state.currentUser?.displayName || 'user'}.`);
 });
 
+els.notifyToggleBtn.addEventListener('click', async () => {
+  if (typeof Notification === 'undefined') {
+    showToast('Desktop notifications are not supported in this browser.', 'error');
+    return;
+  }
+  if (isDesktopNotifyEnabled()) {
+    localStorage.setItem(DESKTOP_NOTIFY_KEY, 'false');
+    updateNotifyButton();
+    showToast('Desktop notifications muted.');
+    return;
+  }
+  let permission = Notification.permission;
+  if (permission === 'default') {
+    permission = await Notification.requestPermission();
+  }
+  if (permission === 'granted') {
+    localStorage.setItem(DESKTOP_NOTIFY_KEY, 'true');
+    updateNotifyButton();
+    showToast('Desktop notifications enabled!', 'success');
+    try {
+      new Notification('Bounty Board', { body: 'You will be alerted when tasks or bounties change.' });
+    } catch {
+      // Ignore preview notification error
+    }
+  } else {
+    showToast('Notifications blocked in browser settings.', 'error');
+  }
+});
+
+function openVersionModal() {
+  const builtLabel = versionInfo.builtAt
+    ? new Date(versionInfo.builtAt).toLocaleString()
+    : 'Local / Unbuilt';
+  const modeText = store.mode === 'live'
+    ? `Google Sheets Live · ${Math.round((Number(window.APP_CONFIG?.POLL_INTERVAL_MS) || 5000) / 1000)}s poll`
+    : 'Local Demo Mode (Cross-Tab Live)';
+
+  openModal(`
+    <div class="modal-header">
+      <h3>About &amp; Build Info</h3>
+      <button class="btn btn-ghost btn-sm" id="modalCloseBtn">✕</button>
+    </div>
+    <div class="version-meta-grid">
+      <div class="version-meta-label">Release / Tag</div>
+      <div><strong>${escapeHtml(versionInfo.tag || 'v0.1.0')}</strong></div>
+
+      <div class="version-meta-label">Commit SHA</div>
+      <div class="version-sha-row">
+        <code class="version-code">${escapeHtml(versionInfo.sha || 'local')}</code>
+        ${
+          versionInfo.fullSha
+            ? `<button type="button" class="btn btn-sm" id="copyShaBtn">Copy full SHA</button>`
+            : ''
+        }
+      </div>
+
+      <div class="version-meta-label">Branch</div>
+      <div><code class="version-code">${escapeHtml(versionInfo.branch || 'main')}</code></div>
+
+      <div class="version-meta-label">Built At</div>
+      <div class="muted">${escapeHtml(builtLabel)}</div>
+
+      <div class="version-meta-label">Sync Mode</div>
+      <div>${escapeHtml(modeText)}</div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-primary" id="modalCancelBtn">Close</button>
+    </div>
+  `);
+
+  document.getElementById('modalCloseBtn').addEventListener('click', closeModal);
+  document.getElementById('modalCancelBtn').addEventListener('click', closeModal);
+  const copyBtn = document.getElementById('copyShaBtn');
+  if (copyBtn) {
+    copyBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(versionInfo.fullSha);
+        showToast('Copied full commit SHA.', 'success');
+      } catch {
+        showToast(versionInfo.fullSha);
+      }
+    });
+  }
+}
+
+async function loadVersionInfo() {
+  try {
+    const res = await fetch('version.json', { cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && typeof data === 'object') {
+      versionInfo = { ...versionInfo, ...data };
+      if (els.versionBtn) {
+        els.versionBtn.title = `${versionInfo.tag} · ${versionInfo.sha}`;
+      }
+    }
+  } catch {
+    // Keep default fallback when opened without version.json
+  }
+}
+
 els.refreshBtn.addEventListener('click', async () => {
   await loadState();
+  pulseSyncDot();
   showToast('Refreshed.');
 });
+
+if (els.versionBtn) {
+  els.versionBtn.addEventListener('click', openVersionModal);
+}
 
 els.newTaskBtn.addEventListener('click', () => openTaskModal(null));
 
 els.signOutBtn.addEventListener('click', async () => {
+  stopLiveSync();
   await store.signOut();
   state.authenticated = false;
+  lastDataVersion = null;
   renderAuthScreen('You have been signed out.');
+});
+
+// Pause/resume 5s polling when switching browser tabs
+document.addEventListener('visibilitychange', () => {
+  if (!state.authenticated) return;
+  if (!document.hidden && store.mode === 'live') {
+    checkForRemoteUpdates();
+  }
+  renderChrome();
+});
+
+// Instant cross-tab live sync in Local Demo Mode
+window.addEventListener('storage', (e) => {
+  if (store.mode === 'demo' && state.authenticated && e.key === getLocalStateStorageKey()) {
+    loadState({ silent: true, fromRemoteSync: true });
+  }
 });
 
 els.modalRoot.addEventListener('click', (e) => {
@@ -1514,4 +1779,5 @@ document.addEventListener('keydown', (e) => {
 });
 
 /* ---------- Init ---------- */
+loadVersionInfo();
 loadState({ silent: true });

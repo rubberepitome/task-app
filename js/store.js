@@ -2,6 +2,7 @@ import { createSeedState } from './seed.js';
 import { cloneBuiltInThemes, DEFAULT_THEME_ID } from './themes.js';
 
 const LOCAL_STATE_KEY = 'bounty_board_demo_state_v1';
+const LOCAL_VERSION_KEY = 'bounty_board_demo_version_v1';
 const DEMO_USER_KEY = 'bounty_board_demo_user_v1';
 const SESSION_TOKEN_KEY = 'bounty_board_session_token_v1';
 
@@ -52,6 +53,11 @@ function readLocalState() {
 
 function writeLocalState(state) {
   localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(state));
+  localStorage.setItem(LOCAL_VERSION_KEY, String(Date.now()));
+}
+
+export function getLocalStateStorageKey() {
+  return LOCAL_STATE_KEY;
 }
 
 function uid(prefix) {
@@ -128,6 +134,16 @@ export class BountyStore {
     this.clearSession();
   }
 
+  async checkVersion() {
+    if (this.mode === 'live') {
+      const token = this.getToken();
+      if (!token) return null;
+      const res = await callAppsScript('app.checkVersion', {}, token);
+      return res?.version ? String(res.version) : null;
+    }
+    return localStorage.getItem(LOCAL_VERSION_KEY) || '0';
+  }
+
   async bootstrap() {
     if (this.mode === 'live') {
       const token = this.getToken();
@@ -147,6 +163,7 @@ export class BountyStore {
     }
     return {
       authenticated: true,
+      version: localStorage.getItem(LOCAL_VERSION_KEY) || '0',
       currentUser,
       ...state
     };

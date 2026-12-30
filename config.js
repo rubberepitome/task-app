@@ -9,5 +9,6 @@ window.APP_CONFIG = {
   GOOGLE_CLIENT_ID: '844656958247-vh235pdukvokklds693jvlehgq5t6jcu.apps.googleusercontent.com',     // e.g. '1234567890-abcdef.apps.googleusercontent.com'
   DEFAULT_THEME_ID: 'minimal-slate',
   CURRENCY_SYMBOL: '$',
-  ALLOW_DEMO_FALLBACK: false // Set to false in production once Google Sheets is connected
+  ALLOW_DEMO_FALLBACK: false, // Set to false in production once Google Sheets is connected
+  POLL_INTERVAL_MS: 5000      // Check for updates every 5 seconds while tab is active
 };

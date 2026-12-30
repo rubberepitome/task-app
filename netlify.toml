@@ -1,4 +1,5 @@
 [build]
+  command = "node scripts/generate-version.js"
   publish = "."
 
 [[headers]]
@@ -15,5 +16,10 @@
 
 [[headers]]
   for = "/config.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/version.json"
   [headers.values]
     Cache-Control = "no-cache"

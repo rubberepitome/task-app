@@ -16,6 +16,7 @@
  */
 
 const GOOGLE_CLIENT_ID = '844656958247-vh235pdukvokklds693jvlehgq5t6jcu.apps.googleusercontent.com'; // Verifies token audience
+const DATA_VERSION_KEY = 'data_version';
 const SESSION_TTL_SECONDS = 60 * 60 * 6; // 6 hours
 
 const SHEET_DEFS = {
@@ -200,46 +201,49 @@ function doPost(e) {
     const user = requireAuth(token);
 
     switch (action) {
+      case 'app.checkVersion':
+        return jsonResponse({ ok: true, data: { version: getDataVersion() } });
+
       case 'app.bootstrap':
         return jsonResponse({ ok: true, data: buildBootstrap(user) });
 
       case 'task.create':
         requireAdmin(user);
-        return jsonResponse({ ok: true, data: withLock(() => createTask(user, payload)) });
+        return jsonResponse({ ok: true, data: withLock(() => { const res = createTask(user, payload); bumpDataVersion(); return res; }) });
 
       case 'task.update':
         requireAdmin(user);
-        return jsonResponse({ ok: true, data: withLock(() => updateTask(payload)) });
+        return jsonResponse({ ok: true, data: withLock(() => { const res = updateTask(payload); bumpDataVersion(); return res; }) });
 
       case 'task.delete':
         requireAdmin(user);
-        return jsonResponse({ ok: true, data: withLock(() => deleteTask(payload.taskId)) });
+        return jsonResponse({ ok: true, data: withLock(() => { const res = deleteTask(payload.taskId); bumpDataVersion(); return res; }) });
 
       case 'task.claim':
-        return jsonResponse({ ok: true, data: withLock(() => claimTask(user, payload.taskId)) });
+        return jsonResponse({ ok: true, data: withLock(() => { const res = claimTask(user, payload.taskId); bumpDataVersion(); return res; }) });
 
       case 'task.unclaim':
-        return jsonResponse({ ok: true, data: withLock(() => unclaimTask(user, payload.taskId)) });
+        return jsonResponse({ ok: true, data: withLock(() => { const res = unclaimTask(user, payload.taskId); bumpDataVersion(); return res; }) });
 
       case 'task.complete':
-        return jsonResponse({ ok: true, data: withLock(() => completeTask(user, payload.taskId)) });
+        return jsonResponse({ ok: true, data: withLock(() => { const res = completeTask(user, payload.taskId); bumpDataVersion(); return res; }) });
 
       case 'payout.markPaid':
         requireAdmin(user);
-        return jsonResponse({ ok: true, data: withLock(() => markPaid(user, payload)) });
+        return jsonResponse({ ok: true, data: withLock(() => { const res = markPaid(user, payload); bumpDataVersion(); return res; }) });
 
       case 'theme.setUserTheme':
-        return jsonResponse({ ok: true, data: withLock(() => setUserTheme(user, payload.themeId)) });
+        return jsonResponse({ ok: true, data: withLock(() => { const res = setUserTheme(user, payload.themeId); bumpDataVersion(); return res; }) });
 
       case 'theme.save':
-        return jsonResponse({ ok: true, data: withLock(() => saveTheme(user, payload.theme)) });
+        return jsonResponse({ ok: true, data: withLock(() => { const res = saveTheme(user, payload.theme); bumpDataVersion(); return res; }) });
 
       case 'theme.delete':
-        return jsonResponse({ ok: true, data: withLock(() => deleteTheme(user, payload.themeId)) });
+        return jsonResponse({ ok: true, data: withLock(() => { const res = deleteTheme(user, payload.themeId); bumpDataVersion(); return res; }) });
 
       case 'settings.update':
         requireAdmin(user);
-        return jsonResponse({ ok: true, data: withLock(() => updateSettings(payload)) });
+        return jsonResponse({ ok: true, data: withLock(() => { const res = updateSettings(payload); bumpDataVersion(); return res; }) });
 
       default:
         return jsonResponse({ ok: false, error: 'Unknown action: ' + action });
@@ -364,7 +368,7 @@ function buildBootstrap(currentUser) {
     if (r.key) siteSettings[String(r.key)] = String(r.value || '');
   });
 
-  return { currentUser, users, tasks, themes, payoutLogs, siteSettings };
+  return { version: getDataVersion(), currentUser, users, tasks, themes, payoutLogs, siteSettings };
 }
 
 function createTask(user, payload) {
@@ -597,6 +601,43 @@ function formatDateValue(val) {
     return Utilities.formatDate(val, Session.getScriptTimeZone(), 'yyyy-MM-dd');
   }
   return String(val);
+}
+
+function getDataVersion() {
+  const cache = CacheService.getScriptCache();
+  let v = cache.get(DATA_VERSION_KEY);
+  if (v) return v;
+  const props = PropertiesService.getScriptProperties();
+  v = props.getProperty(DATA_VERSION_KEY);
+  if (!v) {
+    v = String(Date.now());
+    props.setProperty(DATA_VERSION_KEY, v);
+  }
+  cache.put(DATA_VERSION_KEY, v, 21600);
+  return v;
+}
+
+function bumpDataVersion() {
+  const v = String(Date.now());
+  try {
+    CacheService.getScriptCache().put(DATA_VERSION_KEY, v, 21600);
+  } catch (e) {
+    // Ignore cache write errors
+  }
+  try {
+    PropertiesService.getScriptProperties().setProperty(DATA_VERSION_KEY, v);
+  } catch (e) {
+    // Ignore properties write errors
+  }
+  return v;
+}
+
+/**
+ * Simple trigger: automatically runs whenever a user edits cells directly
+ * inside the Google Sheet UI, so connected apps pick up manual edits too.
+ */
+function onEdit() {
+  bumpDataVersion();
 }
 
 function jsonResponse(obj) {
